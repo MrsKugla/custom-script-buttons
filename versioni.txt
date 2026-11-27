@@ -1,3 +1,6 @@
+0.4.1 - [27/11/2026]
+    - Nei campi di testo (parametri al lancio, form del bottone, cartella, input dello script) funzionano selezione e copia-incolla: Ctrl+A, Maiusc+frecce, doppio clic o trascinamento selezionano, Canc/Backspace cancellano il selezionato, Ctrl+C/X/V copiano, tagliano e incollano, il clic sposta il cursore; serve «Native composer editing» attivo nelle impostazioni di Tern (file: host.luau)
+
 0.4.0 - [18/11/2026]
     - Spostamento dei bottoni come nella board di Tern: il pallino prende il bottone, il cursore diventa quello di spostamento e passando sopra gli altri bottoni una barra mostra dove andrà (prima o dopo); un clic lo inserisce lì e gli altri scalano (file: host.luau, styles.css)
     - Tolto lo scambio di due bottoni con la freccia, sostituito dallo spostamento; Esc o un nuovo clic sul pallino annullano (file: host.luau)

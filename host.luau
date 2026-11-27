@@ -118,6 +118,37 @@ local function field(text: string): Field
 	return { text = text, caret = cplen(text) }
 end
 
+-- Code point index at a UTF-16 offset (Tern's native editing counts in UTF-16).
+local function cpat(text: string, u: number): number
+	local n, i = 0, 0
+	for _, code in utf8.codes(text) do
+		if n >= u then
+			break
+		end
+		n += if code > 0xFFFF then 2 else 1
+		i += 1
+	end
+	return i
+end
+
+-- Applies a native edit event: replaces from..to (UTF-16) with text, caret at cursor.
+-- An edit computed against another text (len differs) is stale and dropped.
+local function fsplice(f: Field, ev: { [string]: any }, multiline: boolean)
+	if ev.len ~= units(f.text, cplen(f.text)) or utf8.len(ev.text or "") == nil then
+		return
+	end
+	local raw = string.gsub(ev.text or "", "\r\n?", "\n")
+	local text = if multiline then raw else (string.gsub(raw, "\n+", " "))
+	local a, b = cpat(f.text, ev.from), cpat(f.text, ev.to)
+	if a > b then
+		a, b = b, a
+	end
+	f.text = string.sub(f.text, 1, byteat(f.text, a) - 1) .. text .. string.sub(f.text, byteat(f.text, b))
+	-- Tern's cursor counts the text as it sent it; after joining lines, put the caret after the insert.
+	local caret = if text == ev.text and type(ev.cursor) == "number" then cpat(f.text, ev.cursor) else a + cplen(text)
+	f.caret = math.clamp(caret, 0, cplen(f.text))
+end
+
 local function finsert(f: Field, s: string)
 	if utf8.len(s) == nil then
 		return
@@ -1318,6 +1349,8 @@ end
 
 local board: BlockDef<State> = {
 	font = "sans",
+	-- Tern keeps the selection in our fields (Ctrl+A, Shift+arrows, Ctrl+C/X/V) and sends edits.
+	features = { "edit" },
 	init = function(cx, args, saved)
 		local state: State = {
 			dir = nil,
@@ -1449,6 +1482,29 @@ local board: BlockDef<State> = {
 				focus(cx, STDIN_INPUT)
 			elseif ev.id == SETUP_INPUT then
 				focus(cx, SETUP_INPUT)
+			end
+			return
+		end
+		if ev.ev == "edit" then
+			local f, a = state.form, state.ask
+			if f then
+				for k, id in pairs(FORM_INPUTS) do
+					if id == ev.id then
+						f.focus = k
+						fsplice(f[k] :: Field, ev, k == "note")
+					end
+				end
+			elseif a then
+				for i, fld in ipairs(a.fields) do
+					if ev.id == askinput(i) then
+						a.focus = i
+						fsplice(fld, ev, false)
+					end
+				end
+			elseif ev.id == STDIN_INPUT then
+				fsplice(state.stdin, ev, false)
+			elseif ev.id == SETUP_INPUT then
+				fsplice(state.dirField, ev, false)
 			end
 			return
 		end
