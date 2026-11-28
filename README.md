@@ -21,11 +21,13 @@ rispondi da un campo di input.
 - **Spostamento dei bottoni**: clic sul pallino di un bottone per prenderlo, poi
   clic dove metterlo; passando sopra gli altri bottoni una barra mostra dove
   andrà.
-- **Output nel blocco**: mentre lo script gira vedi lo spinner, il tempo
-  trascorso e l'output riga per riga. Alla fine compare l'esito (Completato,
-  Errore con il codice di uscita, Fermato) con la durata.
-- **Input**: un campo sotto l'output manda una riga allo script a ogni Invio,
-  per `Read-Host`, `input()` e `set /p`.
+- **Output nel blocco**: ogni lancio ha il suo riquadro richiudibile, con lo
+  spinner, il tempo trascorso e l'output riga per riga. Alla fine compare l'esito
+  (Completato, Errore con il codice di uscita, Fermato) con la durata.
+- **Più script insieme**: i riquadri formano una lista sotto i bottoni, il più
+  recente in alto. Rilanciare uno script già attivo chiede conferma.
+- **Input**: ogni riquadro ha un campo che manda una riga allo script a ogni
+  Invio, per `Read-Host`, `input()` e `set /p`.
 - **Selettori di Windows** per scegliere lo script, il colore e la cartella della
   configurazione.
 
@@ -133,8 +135,19 @@ Il tasto destro su un bottone offre anche **Sposta indietro**, **Sposta avanti**
 
 ### Lanciare uno script
 
-Un clic sul bottone lancia lo script nella sua cartella. Si lancia uno script
-alla volta per blocco; **Ferma** termina lo script e i processi che ha avviato.
+Un clic sul bottone lancia lo script nella sua cartella, in un nuovo riquadro in
+cima alla lista sotto i bottoni. Più script possono girare insieme, ognuno nel suo
+riquadro; **Ferma** termina lo script e i processi che ha avviato.
+
+Se lo script di quel bottone è già in esecuzione, un avviso chiede conferma:
+**Lancia un'altra copia** (Invio) ne avvia una seconda accanto alla prima,
+**Annulla** (Esc) lascia stare. Dipende dallo script se due copie possono girare
+insieme (stessa porta, stessi file).
+
+Un clic sulla testata di un riquadro lo chiude o lo riapre; chiuso, mostra solo
+nome ed esito. **Pulisci finiti**, sopra la lista, toglie tutti i riquadri
+conclusi. Il blocco tiene al massimo 12 riquadri: oltre, spariscono i più vecchi
+tra quelli finiti.
 
 ![Script in esecuzione](docs/running.png)
 
@@ -193,8 +206,11 @@ parametri.
 - Quello che scrivi nel campo di input è visibile in chiaro, password comprese.
 - Gli script girano senza finestra: programmi con interfaccia grafica possono
   aprire comunque le loro finestre, ma l'output in console non arriva.
-- L'output mostrato è limitato agli ultimi 256 KB; dopo un riavvio di Tern il
-  blocco ne conserva gli ultimi 16 KB.
+- L'output mostrato è limitato agli ultimi 256 KB per riquadro; dopo un riavvio
+  di Tern il blocco conserva gli ultimi 8 riquadri, con gli ultimi 16 KB di
+  output ciascuno. Uno script ancora in esecuzione torna come "Interrotto".
+- Un riquadro chiuso non aggiorna l'output finché non lo riapri: così molti
+  script attivi insieme non rallentano il blocco.
 
 ## Dove sono i dati
 

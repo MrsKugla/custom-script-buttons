@@ -1,3 +1,8 @@
+0.5.0 - [28/11/2026]
+    - Più script in esecuzione insieme: ogni lancio ha il suo riquadro richiudibile in una lista sotto i bottoni (il più recente in alto), con esito, durata, Ferma, Rilancia, Pulisci e campo di input propri; «Pulisci finiti» toglie i riquadri conclusi (file: host.luau)
+    - Lanciare un bottone il cui script è già attivo chiede conferma prima di avviarne un'altra copia (file: host.luau)
+    - I riquadri chiusi non leggono né inviano l'output finché restano chiusi, e un solo timer aggiorna tutti i lanci; dopo un riavvio di Tern restano gli ultimi 8 riquadri (file: host.luau)
+
 0.4.1 - [27/11/2026]
     - Nei campi di testo (parametri al lancio, form del bottone, cartella, input dello script) funzionano selezione e copia-incolla: Ctrl+A, Maiusc+frecce, doppio clic o trascinamento selezionano, Canc/Backspace cancellano il selezionato, Ctrl+C/X/V copiano, tagliano e incollano, il clic sposta il cursore; serve «Native composer editing» attivo nelle impostazioni di Tern (file: host.luau)
 

@@ -1,6 +1,6 @@
 --!strict
 -- Block `custom-script-buttons.board`: colored buttons that launch local
--- scripts, with the running script's output streamed under them.
+-- scripts. Several can run at once, each in its own folding card under them.
 --
 -- The button list lives in `script-buttons.json`, in a folder chosen per
 -- block (the pane's directory when the block opens, else asked first). The
@@ -28,6 +28,10 @@ local FILL_ALPHA = 0.22
 local POLL_MS = 250
 local MAX_OUT = 256 * 1024
 local SAVED_OUT = 16 * 1024
+-- Cards kept in the block: past this the oldest finished ones go.
+local MAX_RUNS = 12
+-- Finished cards kept across a reload or restart, newest first.
+local MAX_SAVED = 8
 local PRESETS = { "#7c6cf0", "#3b82f6", "#14b8a6", "#22c55e", "#eab308", "#f97316", "#ef4444", "#ec4899" }
 
 -- `params` is appended to the launch command; `{?Nome}` in it is asked at each
@@ -54,6 +58,8 @@ type Form = {
 	errs: { [string]: string },
 }
 type Run = {
+	-- Identity of the card among the block's runs ("r1", "r2", …).
+	key: string,
 	id: string,
 	label: string,
 	started: number,
@@ -68,7 +74,13 @@ type Run = {
 	-- Script file name and arguments, shown above the output.
 	cmd: string,
 	input: string,
+	-- Unfolded card: only these read their log while running and send their output.
+	open: boolean,
+	stdin: Field,
 }
+-- A launch of a button that is already running, waiting for confirmation.
+-- `args` is set for Rilancia; nil means the normal launch (placeholders asked).
+type Dup = { id: string, args: { string }? }
 type State = {
 	dir: string?,
 	dirField: Field,
@@ -79,9 +91,15 @@ type State = {
 	form: Form?,
 	confirm: string?,
 	ask: Ask?,
-	run: Run?,
+	dup: Dup?,
+	-- Newest first.
+	runs: { Run },
+	seq: number,
+	-- The card whose input field has the keys.
+	stdinRun: string?,
+	-- Whether the log poller is armed.
+	ticking: boolean,
 	picking: boolean,
-	stdin: Field,
 }
 
 -- The values asked before launching a button whose parameters hold `{?Nome}`.
@@ -512,32 +530,100 @@ local function readlog(run: Run)
 	end
 end
 
--- Whether a script is still running in this block (and says so).
-local function busy(state: State, cx: BlockCx): boolean
-	if state.run and state.run.status == nil then
-		cx:toast("info", "«" .. state.run.label .. "» è ancora in esecuzione", "Fermalo o aspetta che finisca")
-		return true
+local function findrun(state: State, key: string): Run?
+	for _, run in ipairs(state.runs) do
+		if run.key == key then
+			return run
+		end
+	end
+	return nil
+end
+
+local function isrunning(state: State, id: string): boolean
+	for _, run in ipairs(state.runs) do
+		if run.id == id and run.status == nil then
+			return true
+		end
 	end
 	return false
 end
 
-local function start(state: State, cx: BlockCx, b: Button, args: { string })
-	if busy(state, cx) then
+-- Drops the oldest finished cards past MAX_RUNS; running ones always stay.
+local function prune(state: State)
+	while #state.runs > MAX_RUNS do
+		local drop = nil
+		for i = #state.runs, 1, -1 do
+			if state.runs[i].status ~= nil then
+				drop = i
+				break
+			end
+		end
+		if not drop then
+			return
+		end
+		table.remove(state.runs, drop)
+	end
+end
+
+-- One timer for every run of the block: reads the logs of the open running
+-- cards and redraws once per tick. Folded cards skip the read; their log is
+-- read when they open or end.
+local function poll(state: State, cx: BlockCx)
+	if state.ticking then
 		return
 	end
+	state.ticking = true
+	local function tick()
+		if not alive(cx.pane) then
+			state.ticking = false
+			return
+		end
+		local live, changed = false, false
+		for _, run in ipairs(state.runs) do
+			if run.status == nil then
+				live = true
+				if run.open then
+					local before = run.out
+					readlog(run)
+					changed = changed or run.out ~= before
+				end
+			end
+		end
+		if changed then
+			cx:render()
+		end
+		if live then
+			tern.timer(POLL_MS, tick)
+		else
+			state.ticking = false
+		end
+	end
+	tern.timer(POLL_MS, tick)
+end
+
+local function start(state: State, cx: BlockCx, b: Button, args: { string }): Run?
 	if b.path == "" or not tern.fs.exists(b.path) then
 		cx:toast("error", "Script non trovato", if b.path ~= "" then b.path else "Nessun percorso: modifica il bottone")
-		return
+		return nil
 	end
+	state.seq += 1
 	-- Per run, not per pane: a script left running by a plugin reload must not
 	-- read the next run's input or write into its log.
-	local log = join(tern.plugin.data, string.format("run-%d-%d.log", cx.pane, math.floor(tern.now())))
+	local log = join(tern.plugin.data, string.format("run-%d-%d-%d.log", cx.pane, math.floor(tern.now()), state.seq))
+	-- This pane's files from earlier runs go, except those of runs still going.
+	local keep: { [string]: boolean } = {}
+	for _, r in ipairs(state.runs) do
+		if r.status == nil then
+			keep[basename(r.log)] = true
+		end
+	end
 	for _, name in ipairs(tern.fs.list(tern.plugin.data)) do
-		if string.match(name, "^run%-" .. tostring(cx.pane) .. "[%-.]") then
+		if string.match(name, "^run%-" .. tostring(cx.pane) .. "[%-.]") and not keep[string.match(name, "^(.-%.log)") or name] then
 			pcall(tern.fs.remove, join(tern.plugin.data, name))
 		end
 	end
 	local run: Run = {
+		key = "r" .. tostring(state.seq),
 		id = b.id,
 		label = b.label,
 		started = tern.now(),
@@ -548,8 +634,11 @@ local function start(state: State, cx: BlockCx, b: Button, args: { string })
 		stopped = false,
 		args = args,
 		cmd = basename(b.path) .. (if #args > 0 then " " .. showargs(args) else ""),
+		open = true,
+		stdin = field(""),
 	}
-	state.run = run
+	table.insert(state.runs, 1, run)
+	prune(state)
 	pcall(tern.fs.write, run.input, "")
 	pcall(tern.fs.write, log, "")
 	local argv = argv_for(b.path)
@@ -575,49 +664,37 @@ local function start(state: State, cx: BlockCx, b: Button, args: { string })
 		end
 		run.status = r.status
 		run.took = tern.now() - run.started
-		if state.run == run then
+		if findrun(state, run.key) == run then
 			cx:render()
 		end
 	end)
 	if not ok then
 		run.status, run.took = -1, 0
 		run.out = "\27[31m" .. tostring(err) .. "\27[0m\n"
-		return
+		return run
 	end
-	local function tick()
-		if state.run ~= run or run.status ~= nil or not alive(cx.pane) then
-			return
-		end
-		local before = run.out
-		readlog(run)
-		if run.out ~= before then
-			cx:render()
-		end
-		tern.timer(POLL_MS, tick)
-	end
-	tern.timer(POLL_MS, tick)
+	poll(state, cx)
+	return run
 end
 
--- Sends the stdin line to the running script: run.ps1 forwards every new
--- complete line of the input file. The file only grows while the run lasts.
-local function send(state: State, cx: BlockCx)
-	local run = state.run
-	if not run or run.status ~= nil then
+-- Sends the run's input line: run.ps1 forwards every new complete line of
+-- the input file. The file only grows while the run lasts.
+local function send(cx: BlockCx, run: Run)
+	if run.status ~= nil then
 		return
 	end
-	local line = string.gsub(state.stdin.text, "[\r\n]", " ")
+	local line = string.gsub(run.stdin.text, "[\r\n]", " ")
 	local ok, prev = pcall(tern.fs.read, run.input)
 	local wok, err = pcall(tern.fs.write, run.input, (if ok then prev else "") .. line .. "\n")
 	if not wok then
 		cx:toast("error", "Input non inviato", tostring(err))
 		return
 	end
-	state.stdin = field("")
+	run.stdin = field("")
 end
 
-local function stop(state: State, cx: BlockCx)
-	local run = state.run
-	if not run or run.status ~= nil then
+local function stop(cx: BlockCx, run: Run)
+	if run.status ~= nil then
 		return
 	end
 	local ok, pid = pcall(tern.fs.read, run.pidfile)
@@ -710,11 +787,16 @@ local function gridsvg(state: State, cols: number): (string, number, number)
 	local rows = math.ceil(#state.buttons / cols)
 	local w, h = cols * CELL_W, rows * CELL_H
 	local parts = {}
-	local running = if state.run and state.run.status == nil then state.run.id else nil
+	local running: { [string]: boolean } = {}
+	for _, run in ipairs(state.runs) do
+		if run.status == nil then
+			running[run.id] = true
+		end
+	end
 	for i, b in ipairs(state.buttons) do
 		local c, r = (i - 1) % cols, (i - 1) // cols
 		local carried = state.carry == b.id
-		table.insert(parts, rect(c * CELL_W, r * CELL_H + LANE, b.label, b.color, carried, running == b.id, b.note ~= "", carried))
+		table.insert(parts, rect(c * CELL_W, r * CELL_H + LANE, b.label, b.color, carried, running[b.id], b.note ~= "", carried))
 	end
 	local svg = string.format(
 		'<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">%s</svg>',
@@ -762,7 +844,9 @@ local FORM_INPUTS: { [FormKey]: string } = {
 	color = "layer.form.f_color.r.color",
 }
 local SETUP_INPUT = "main.setup.f.r.dir"
-local STDIN_INPUT = "main.run.stdin.line"
+local function stdinid(key: string): string
+	return "main.runs." .. key .. ".stdin.line"
+end
 local FORM_ORDER: { FormKey } = { "label", "path", "params", "note", "color" }
 
 -- The node id of the prompt's field for the i-th placeholder.
@@ -839,69 +923,113 @@ local function gridview(state: State, cx: BlockCx): Node
 	})
 end
 
-local function runview(state: State): Node?
-	local run = state.run
-	if not run then
-		return nil
-	end
+-- One run's card: label and status in the head, so a folded card still says
+-- how it went; the command, output and input field in the body, sent only
+-- while the card is open.
+local function runview(state: State, run: Run): Node
 	local status: Node
-	local tone, icon
+	local tone, icon, chip
 	local controls = {}
+	local key = run.key
 	if run.status == nil then
-		tone, icon = "pending", "play"
-		status = ui.row({
+		tone, icon, chip = "pending", "play", "running"
+		status = ui.node("row", { key = "st", gap = "sm" }, {
 			ui.node("spinner", { style = "dots", label = { ui.span("In esecuzione", "pending") } }),
 			ui.node("elapsed", { age = tern.now() - run.started }),
 		})
-		table.insert(controls, ui.button("Ferma", { size = "sm", variant = "danger", icon = "stop", actions = { click = "stop" } }))
+		table.insert(controls, ui.button("Ferma", { size = "sm", variant = "danger", icon = "stop", actions = { click = "stop=" .. key } }))
 	else
 		local secs = string.format("%.1fs", (run.took or 0) / 1000)
 		local word
 		if run.status == 0 then
-			tone, icon, word = "success", "check", "Completato"
+			tone, icon, chip, word = "success", "check", "done", "Completato"
 		elseif run.stopped then
-			tone, icon, word = "warning", "stop", "Fermato"
+			tone, icon, chip, word = "warning", "stop", "cancelled", "Fermato"
 		elseif run.status == -2 then
-			tone, icon, word = "warning", "warn", "Interrotto (plugin ricaricato)"
+			tone, icon, chip, word = "warning", "warn", "cancelled", "Interrotto (plugin ricaricato)"
 		else
-			tone, icon, word = "error", "x-circle", "Errore · exit " .. tostring(run.status)
+			tone, icon, chip, word = "error", "x-circle", "error", "Errore · exit " .. tostring(run.status)
 		end
-		status = ui.row({
+		status = ui.node("row", { key = "st", gap = "sm" }, {
 			ui.badge(word, tone),
 			ui.text({ ui.span(if run.status == -2 then "" else secs, "muted mono") }),
 		})
-		table.insert(controls, ui.button("Rilancia", { size = "sm", icon = "repeat", actions = { click = "rerun" } }))
-		table.insert(controls, ui.button("Pulisci", { size = "sm", variant = "quiet", icon = "eraser", actions = { click = "clear" } }))
+		table.insert(controls, ui.button("Rilancia", { size = "sm", icon = "repeat", actions = { click = "rerun=" .. key } }))
+		table.insert(controls, ui.button("Pulisci", { size = "sm", variant = "quiet", icon = "eraser", actions = { click = "clear=" .. key } }))
 	end
-	local endrow = ui.node("row", { key = "end", gap = "xs" }, controls)
-	local body: Node = if run.out == ""
-		then textline("wait", { ui.span(if run.status == nil then "In attesa di output…" else "(nessun output)", "muted") })
-		else ui.node("ansi", { key = "out", text = run.out, follow = true, max = { h = "18lines" } })
-	local parts = { endrow, status, textline("cmd", { ui.span(run.cmd, "muted mono") }), body }
-	if run.status == nil then
+	local id = "main.runs." .. key
+	local parts: { Node } = {
+		ui.node("row", { key = "head", gap = "md" }, { ui.text({ ui.span(run.label, "strong") }), status }),
+		ui.node("row", { key = "end", gap = "xs" }, controls),
+	}
+	if run.open then
+		table.insert(parts, textline("cmd", { ui.span(run.cmd, "muted mono") }))
 		table.insert(
 			parts,
-			ui.node("row", { key = "stdin", align = "start" }, {
-				ui.node("editor", {
-					key = "line",
-					text = state.stdin.text,
-					cursor = units(state.stdin.text, state.stdin.caret),
-					prompt = { ui.span("› ", "accent") },
-					placeholder = "Input per lo script: scrivi e premi Invio",
-					grow = 1,
-					basis = 0,
-					role = "csb.stdin",
-				}),
-				ui.button("Invia", { size = "sm", icon = "send", keys = { "enter" }, actions = { click = "send" } }),
-			})
+			if run.out == ""
+				then textline("wait", { ui.span(if run.status == nil then "In attesa di output…" else "(nessun output)", "muted") })
+				else ui.node("ansi", { key = "out", text = run.out, follow = true, max = { h = "18lines" } })
 		)
+		if run.status == nil then
+			table.insert(
+				parts,
+				ui.node("row", { key = "stdin", align = "start" }, {
+					ui.node("editor", {
+						key = "line",
+						text = run.stdin.text,
+						cursor = if state.stdinRun == key then units(run.stdin.text, run.stdin.caret) else nil,
+						prompt = { ui.span("› ", "accent") },
+						placeholder = "Input per lo script: scrivi e premi Invio",
+						grow = 1,
+						basis = 0,
+						role = "csb.stdin",
+					}),
+					ui.button("Invia", { size = "sm", icon = "send", actions = { click = "send=" .. key } }),
+				})
+			)
+		end
 	end
-	return ui.card({ ui.span(run.label, "strong") }, parts, {
-		key = "run",
+	return ui.node("card", {
+		key = key,
+		head = id .. ".head",
+		["end"] = id .. ".end",
 		icon = icon,
 		tone = tone,
-		["end"] = "main.run.end",
-	})
+		status = chip,
+		collapsible = true,
+		collapsed = not run.open,
+	}, parts)
+end
+
+-- Every run, newest first, under a line that counts them.
+local function runsview(state: State): { Node }
+	if #state.runs == 0 then
+		return {}
+	end
+	local live, done = 0, 0
+	local cards = {}
+	for _, run in ipairs(state.runs) do
+		if run.status == nil then
+			live += 1
+		else
+			done += 1
+		end
+		table.insert(cards, runview(state, run))
+	end
+	local tools = {}
+	if done > 0 then
+		table.insert(tools, ui.button("Pulisci finiti", { size = "sm", variant = "quiet", icon = "eraser", actions = { click = "clearall" } }))
+	end
+	return {
+		ui.node("row", { key = "runshead", justify = "between" }, {
+			ui.text({
+				ui.span("Esecuzioni", "strong"),
+				ui.span("  " .. tostring(live) .. " in corso · " .. tostring(done) .. " finite", "muted"),
+			}),
+			ui.node("row", { key = "tools", gap = "xs" }, tools),
+		}),
+		ui.node("col", { key = "runs", gap = "sm" }, cards),
+	}
 end
 
 local function setupview(state: State): Node
@@ -1041,6 +1169,33 @@ local function confirmview(state: State): Node?
 	})
 end
 
+-- A launch of a button already running: some scripts take a second copy,
+-- others clash (same port, same files), so the user decides each time.
+local function dupview(state: State): Node?
+	local d = state.dup
+	if not d then
+		return nil
+	end
+	local _, b = find(state.buttons, d.id)
+	if not b then
+		return nil
+	end
+	return ui.node("overlay", {
+		key = "dup",
+		icon = "warn",
+		head = "«" .. b.label .. "» è già in esecuzione",
+		size = "sm",
+		modal = true,
+		foot = "layer.dup.foot",
+	}, {
+		ui.text({ ui.span("Una seconda copia gira accanto alla prima, nel suo riquadro. Alcuni script non lo reggono (stessa porta, stessi file).", "muted") }),
+		ui.node("row", { key = "foot", gap = "sm", justify = "end" }, {
+			ui.button("Annulla", { variant = "quiet", keys = { "esc" }, actions = { click = "canceldup" } }),
+			ui.button("Lancia un'altra copia", { variant = "primary", icon = "play", keys = { "enter" }, actions = { click = "confirmdup" } }),
+		}),
+	})
+end
+
 -- The values for a button's `{?Nome}` placeholders, asked before launching.
 local function askview(state: State): Node?
 	local a = state.ask
@@ -1149,9 +1304,8 @@ local function mainview(state: State, cx: BlockCx): Node
 		table.insert(children, hint(state))
 		table.insert(children, gridview(state, cx))
 	end
-	local run = runview(state)
-	if run then
-		table.insert(children, run)
+	for _, node in ipairs(runsview(state)) do
+		table.insert(children, node)
 	end
 	return ui.node("col", { gap = "md" }, children)
 end
@@ -1230,30 +1384,40 @@ local function saveform(state: State, cx: BlockCx)
 	end
 end
 
--- After a launch: the script's input field takes the keys.
-local function stdinfocus(state: State, cx: BlockCx)
-	if state.run and state.run.status == nil then
-		state.stdin = field("")
-		focus(cx, STDIN_INPUT)
+-- After a launch: the new run's input field takes the keys.
+local function stdinfocus(state: State, cx: BlockCx, run: Run?)
+	if run and run.status == nil then
+		state.stdinRun = run.key
+		focus(cx, stdinid(run.key))
 	end
 end
 
 -- A click on a button: launches it, first asking the values of its
--- `{?Nome}` placeholders, prefilled with the last ones used.
-local function launch(state: State, cx: BlockCx, id: string)
+-- `{?Nome}` placeholders, prefilled with the last ones used. `args` skips the
+-- asking (Rilancia). A button already running asks for confirmation first,
+-- unless `again` says it was given.
+local function launch(state: State, cx: BlockCx, id: string, args: { string }?, again: boolean?)
 	local _, b = find(state.buttons, id)
-	if not b or busy(state, cx) then
+	if not b then
+		cx:toast("error", "Bottone non trovato", "È stato eliminato o la cartella è cambiata")
 		return
 	end
-	local args, err = splitparams(b.params)
-	if not args then
+	if not again and isrunning(state, b.id) then
+		state.dup = { id = b.id, args = args }
+		return
+	end
+	if args then
+		stdinfocus(state, cx, start(state, cx, b, args))
+		return
+	end
+	local parsed, err = splitparams(b.params)
+	if not parsed then
 		cx:toast("error", "Parametri non validi", (err or "") .. ": modifica il bottone")
 		return
 	end
 	local names = placeholders(b.params)
 	if #names == 0 then
-		start(state, cx, b, args)
-		stdinfocus(state, cx)
+		stdinfocus(state, cx, start(state, cx, b, parsed))
 		return
 	end
 	local fields = {}
@@ -1262,6 +1426,14 @@ local function launch(state: State, cx: BlockCx, id: string)
 	end
 	state.ask = { id = b.id, names = names, fields = fields, focus = 1 }
 	focus(cx, askinput(1))
+end
+
+local function confirmdup(state: State, cx: BlockCx)
+	local d = state.dup
+	state.dup = nil
+	if d then
+		launch(state, cx, d.id, d.args, true)
+	end
 end
 
 -- Launches the asked button with the values given, and keeps them as its
@@ -1287,8 +1459,7 @@ local function confirmask(state: State, cx: BlockCx)
 	local _, b = find(state.buttons, a.id)
 	local args = if b then splitparams(b.params) else nil
 	if b and args then
-		start(state, cx, b, expand(args, values))
-		stdinfocus(state, cx)
+		stdinfocus(state, cx, start(state, cx, b, expand(args, values)))
 	end
 end
 
@@ -1355,14 +1526,17 @@ local board: BlockDef<State> = {
 		local state: State = {
 			dir = nil,
 			dirField = field(""),
-			stdin = field(""),
 			buttons = {},
 			err = nil,
 			carry = nil,
 			form = nil,
 			confirm = nil,
 			ask = nil,
-			run = nil,
+			dup = nil,
+			runs = {},
+			seq = 0,
+			stdinRun = nil,
+			ticking = false,
 			picking = false,
 		}
 		local dir: string? = nil
@@ -1376,33 +1550,55 @@ local board: BlockDef<State> = {
 		if dir then
 			usedir(state, cx, dir)
 		end
-		if type(saved) == "table" and type(saved.last) == "table" then
-			local l = saved.last
-			state.run = {
-				id = if type(l.id) == "string" then l.id else "",
-				label = if type(l.label) == "string" then l.label else "?",
-				started = 0,
-				took = if type(l.took) == "number" then l.took else 0,
-				status = if type(l.status) == "number" then l.status else -2,
-				out = if type(l.out) == "string" then l.out else "",
-				log = "",
-				pidfile = "",
-				input = "",
-				stopped = l.stopped == true,
-				args = if type(l.args) == "table" then lastargs(l.args) else nil,
-				cmd = if type(l.cmd) == "string" then l.cmd else "",
-			}
+		-- `runs` since 0.5.0; `last` is the single run saved by older versions.
+		local list = {}
+		if type(saved) == "table" and type(saved.runs) == "table" then
+			list = saved.runs
+		elseif type(saved) == "table" and type(saved.last) == "table" then
+			list = { saved.last }
+		end
+		for _, l in ipairs(list) do
+			if type(l) == "table" and #state.runs < MAX_SAVED then
+				state.seq += 1
+				table.insert(state.runs, {
+					key = "r" .. tostring(state.seq),
+					id = if type(l.id) == "string" then l.id else "",
+					label = if type(l.label) == "string" then l.label else "?",
+					started = 0,
+					took = if type(l.took) == "number" then l.took else 0,
+					status = if type(l.status) == "number" then l.status else -2,
+					out = if type(l.out) == "string" then l.out else "",
+					log = "",
+					pidfile = "",
+					input = "",
+					stopped = l.stopped == true,
+					args = if type(l.args) == "table" then lastargs(l.args) else nil,
+					cmd = if type(l.cmd) == "string" then l.cmd else "",
+					open = l.open ~= false,
+					stdin = field(""),
+				})
+			end
 		end
 		return state
 	end,
 	title = function(state)
-		if state.run and state.run.status == nil then
-			return "▶ " .. state.run.label
+		local live: Run? = nil
+		local count = 0
+		for _, run in ipairs(state.runs) do
+			if run.status == nil then
+				live = live or run
+				count += 1
+			end
+		end
+		if live and count == 1 then
+			return "▶ " .. live.label
+		elseif count > 1 then
+			return "▶ " .. tostring(count) .. " script"
 		end
 		return if state.dir then "Script · " .. basename(state.dir) else "Script Buttons"
 	end,
 	view = function(state, cx)
-		local layer = formview(state, cx) or confirmview(state) or askview(state)
+		local layer = formview(state, cx) or confirmview(state) or askview(state) or dupview(state)
 		return {
 			main = mainview(state, cx),
 			layer = if layer then ui.col({ layer }) else nil,
@@ -1416,6 +1612,16 @@ local board: BlockDef<State> = {
 		local a = state.ask
 		if a then
 			return askkey(state, a, key, cx)
+		end
+		if state.dup then
+			if key.name == "escape" then
+				state.dup = nil
+			elseif key.name == "enter" then
+				confirmdup(state, cx)
+			else
+				return false
+			end
+			return true
 		end
 		if state.confirm then
 			if key.name == "escape" then
@@ -1446,12 +1652,13 @@ local board: BlockDef<State> = {
 			end
 			return fedit(state.dirField, key)
 		end
-		if state.run and state.run.status == nil then
+		local run = if state.stdinRun then findrun(state, state.stdinRun) else nil
+		if run and run.status == nil and run.open then
 			if key.name == "enter" then
-				send(state, cx)
+				send(cx, run)
 				return true
 			end
-			if key.name ~= "escape" and fedit(state.stdin, key) then
+			if key.name ~= "escape" and fedit(run.stdin, key) then
 				return true
 			end
 		end
@@ -1462,6 +1669,19 @@ local board: BlockDef<State> = {
 		return false
 	end,
 	event = function(state, ev, cx)
+		if ev.ev == "toggle" then
+			local run = if type(ev.key) == "string" then findrun(state, ev.key) else nil
+			if run then
+				run.open = ev.collapsed ~= true
+				if run.open and run.status == nil then
+					readlog(run)
+				end
+			end
+			return
+		end
+		-- The run whose input field the event is about, if any.
+		local stdinkey = if type(ev.id) == "string" then string.match(ev.id, "^main%.runs%.(r%d+)%.stdin%.line$") else nil
+		local stdinrun = if stdinkey then findrun(state, stdinkey) else nil
 		if ev.ev == "focus" then
 			local f = state.form
 			if f then
@@ -1478,8 +1698,9 @@ local board: BlockDef<State> = {
 						focus(cx, ev.id)
 					end
 				end
-			elseif ev.id == STDIN_INPUT then
-				focus(cx, STDIN_INPUT)
+			elseif stdinrun then
+				state.stdinRun = stdinrun.key
+				focus(cx, ev.id)
 			elseif ev.id == SETUP_INPUT then
 				focus(cx, SETUP_INPUT)
 			end
@@ -1501,8 +1722,9 @@ local board: BlockDef<State> = {
 						fsplice(fld, ev, false)
 					end
 				end
-			elseif ev.id == STDIN_INPUT then
-				fsplice(state.stdin, ev, false)
+			elseif stdinrun then
+				state.stdinRun = stdinrun.key
+				fsplice(stdinrun.stdin, ev, false)
 			elseif ev.id == SETUP_INPUT then
 				fsplice(state.dirField, ev, false)
 			end
@@ -1515,23 +1737,22 @@ local board: BlockDef<State> = {
 		if act == "noop" then
 			return
 		elseif act == "send" then
-			send(state, cx)
+			local run = findrun(state, value or "")
+			if run then
+				send(cx, run)
+			end
 		elseif act == "run" then
 			state.carry = nil
 			launch(state, cx, value)
 		elseif act == "rerun" then
-			local run = state.run
-			local _, b = find(state.buttons, if run then run.id else "")
-			if run and b and run.args then
-				if not busy(state, cx) then
-					start(state, cx, b, run.args)
-					stdinfocus(state, cx)
-				end
-			elseif b then
-				launch(state, cx, b.id)
-			else
-				cx:toast("error", "Bottone non trovato", "È stato eliminato o la cartella è cambiata")
+			local run = findrun(state, value or "")
+			if run then
+				launch(state, cx, run.id, run.args)
 			end
+		elseif act == "confirmdup" then
+			confirmdup(state, cx)
+		elseif act == "canceldup" then
+			state.dup = nil
 		elseif act == "confirmask" then
 			confirmask(state, cx)
 		elseif act == "cancelask" then
@@ -1589,11 +1810,23 @@ local board: BlockDef<State> = {
 				state.err = "Cartella non trovata"
 			end
 		elseif act == "stop" then
-			stop(state, cx)
-		elseif act == "clear" then
-			if state.run and state.run.status ~= nil then
-				state.run = nil
+			local run = findrun(state, value or "")
+			if run then
+				stop(cx, run)
 			end
+		elseif act == "clear" then
+			local run = findrun(state, value or "")
+			if run and run.status ~= nil then
+				table.remove(state.runs, table.find(state.runs, run) :: number)
+			end
+		elseif act == "clearall" then
+			local keep = {}
+			for _, run in ipairs(state.runs) do
+				if run.status == nil then
+					table.insert(keep, run)
+				end
+			end
+			state.runs = keep
 		elseif act == "save" then
 			saveform(state, cx)
 		elseif act == "cancel" then
@@ -1630,14 +1863,18 @@ local board: BlockDef<State> = {
 		end
 	end,
 	save = function(state)
-		local last = nil
-		local run = state.run
-		if run and run.status ~= nil then
+		local runs = {}
+		for _, run in ipairs(state.runs) do
+			if #runs >= MAX_SAVED then
+				break
+			end
 			local out = run.out
 			if #out > SAVED_OUT then
 				out = "…\n" .. string.sub(out, #out - SAVED_OUT + 1)
 			end
-			last = {
+			-- Still running: a reload or restart loses the process callback, so it
+			-- comes back as interrupted (no status), with the output read so far.
+			table.insert(runs, {
 				id = run.id,
 				label = run.label,
 				status = run.status,
@@ -1646,12 +1883,10 @@ local board: BlockDef<State> = {
 				stopped = run.stopped,
 				args = if run.args then tern.json.array(run.args) else nil,
 				cmd = run.cmd,
-			}
-		elseif run then
-			-- Still running: a reload or restart loses the process callback.
-			last = { id = run.id, label = run.label, out = "", args = if run.args then tern.json.array(run.args) else nil, cmd = run.cmd }
+				open = run.open,
+			})
 		end
-		return { dir = state.dir, last = last }
+		return { dir = state.dir, runs = tern.json.array(runs) }
 	end,
 }
 
