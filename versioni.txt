@@ -1,3 +1,7 @@
+0.6.1 - [09/12/2026]
+    - Output del widget leggibile: scheda più larga e scorrevole, righe intere a capo in carattere monospace, ultime 40 righe; il pulsante Output apre tutto l'output con i colori in un riquadro mobile aggiornato in diretta (file: window.luau, styles.css)
+    - Ogni sessione mostra solo i lanci partiti da lì: cambiando sessione non restano gli output della precedente, che continuano a girare e ricompaiono tornando (file: window.luau)
+
 0.6.0 - [09/12/2026]
     - Nuovo widget «Script Buttons» per la barra in basso: per ogni bottone della sessione un pallino del colore più vicino, il nome e Avvia; {?Nome} e input chiesti in un campo sopra il pane, ogni lancio con Input, Ferma, Rilancia, Pulisci e le ultime righe di output (file: window.luau)
     - Ogni sessione ricorda la propria cartella di script-buttons.json, cambiabile dal widget; «Apri blocco» apre il blocco come riquadro mobile per configurare i bottoni (file: window.luau)

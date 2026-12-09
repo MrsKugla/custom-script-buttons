@@ -199,8 +199,12 @@ fondo alla finestra. Si aggiunge una volta: palette › **Edit widgets…**.
   con l'ultimo valore usato già scritto. Un bottone già in esecuzione chiede
   conferma prima di avviarne un'altra copia.
 - Ogni lancio ha una riga con **Input** e **Ferma**, poi **Rilancia** e
-  **Pulisci**; **Output** mostra sotto le righe le ultime 12 righe di quel
-  lancio. Nella barra compaiono nome e tempo dell'ultimo lancio.
+  **Pulisci**, e **Output**, che apre tutto l'output con i colori in un
+  riquadro mobile aggiornato in diretta. Sotto le righe la scheda mostra le
+  ultime 40 righe dell'ultimo lancio, a capo e scorrevoli. Nella barra compaiono
+  nome e tempo dell'ultimo lancio.
+- Ogni sessione vede solo i lanci partiti da lì: quelli delle altre continuano
+  a girare e ricompaiono tornando nella loro sessione.
 - I bottoni si aggiungono, modificano e riordinano solo dal blocco: **Apri
   blocco** nella scheda, o il comando «Script Buttons: apri il blocco mobile»,
   lo apre come riquadro mobile in un angolo.

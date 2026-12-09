@@ -2,8 +2,9 @@
 -- Widget `custom-script-buttons/run`: the buttons of the current session's
 -- `script-buttons.json` in the widget bar's card, one row each (a colored
 -- dot for the button's color, its name, Avvia). Above them, one row per
--- launch (newest first) with Input and Ferma while it runs, Rilancia and
--- Pulisci once it ends, and Output to show its last lines under the rows.
+-- launch of this session (newest first) with Input and Ferma while it runs,
+-- Rilancia and Pulisci once it ends, and Output to open its whole output in
+-- a floating canvas; the newest launch's last lines show under the rows.
 --
 -- The widget only launches: the buttons are added, edited and reordered in
 -- the block, which "Apri blocco" opens floating over the focused block.
@@ -12,7 +13,8 @@
 -- name); a session without one uses the focused pane's directory until a
 -- `script-buttons.json` is found there, then remembers it.
 --
--- Launches belong to this window and are polled once a second while one
+-- Launches belong to this window and to the session they started in (other
+-- sessions' keep running, out of sight), polled once a second while one
 -- runs. Closing the window or reloading the plugin loses track of them.
 
 local common = require("./common")
@@ -21,6 +23,10 @@ type Button = common.Button
 type Row = { [string]: any }
 type Run = {
 	key: string,
+	-- The session it was launched in: the card shows only the current one's.
+	session: string,
+	-- Its full-output canvas, while one is open.
+	pane: number?,
 	id: string,
 	label: string,
 	path: string,
@@ -39,9 +45,10 @@ local WIDGET = "run"
 local BLOCK_KIND = "custom-script-buttons.board"
 local KV_DIRS = "widget-dirs"
 local POLL_MS = 1000
--- Launches kept in the card: past this the oldest finished ones go.
+-- Launches kept per session: past this the oldest finished ones go.
 local MAX_RUNS = 4
-local OUT_LINES = 12
+local OUT_LINES = 40
+local POPUP_SIZE = { 720, 420 }
 local MAX_OUT = 64 * 1024
 local MAX_TEXT = 200
 -- A card shows 32 rows; the folder row is always the last.
@@ -118,9 +125,20 @@ local function findrun(key: string): Run?
 	return nil
 end
 
-local function running(): number
-	local n = 0
+-- This session's launches, newest first.
+local function mine(): { Run }
+	local out = {}
 	for _, r in runs do
+		if r.session == session then
+			table.insert(out, r)
+		end
+	end
+	return out
+end
+
+local function running(list: { Run }): number
+	local n = 0
+	for _, r in list do
 		if r.status == nil then
 			n += 1
 		end
@@ -128,11 +146,40 @@ local function running(): number
 	return n
 end
 
+-- The full output of a launch in a canvas (a native panel), with its colors.
+local function popupview(r: Run): (Node, string)
+	local elapsed = r.took or (tern.now() - r.started)
+	local word = if r.status == nil then "in esecuzione"
+		elseif r.stopped then "fermato"
+		elseif r.status == 0 then "completato"
+		else "errore · exit " .. tostring(r.status)
+	local title = clip(r.label .. " · " .. word .. " · " .. duration(elapsed), 80)
+	local body = tern.ui.node("ansi", { key = "out", text = if r.out ~= "" then r.out else "(nessun output)\n", follow = true })
+	return tern.ui.col({ body }), title
+end
+
+-- Draws a launch's open canvas again; forgets it once the user closed it.
+local function popuprefresh(cx: WindowCx, r: Run)
+	local pane = r.pane
+	if not pane then
+		return
+	end
+	if not cx.canvas:get(pane) then
+		r.pane = nil
+		return
+	end
+	local view, title = popupview(r)
+	pcall(function()
+		cx.canvas:set(pane, { title = title, view = view })
+	end)
+end
+
 -- The widget's view, built when something changes; render only returns it.
 
 local function rebuild()
 	local rows: { Row } = {}
-	for _, r in runs do
+	local here = mine()
+	for _, r in here do
 		local elapsed = r.took or (tern.now() - r.started)
 		local label, tone, actions
 		if r.status == nil then
@@ -148,12 +195,13 @@ local function rebuild()
 			end
 			actions = { { id = "again", label = "Rilancia" }, { id = "clear", label = "Pulisci" } }
 		end
-		if shown ~= r.key then
-			table.insert(actions, { id = "show", label = "Output" })
-		end
+		table.insert(actions, { id = "popup", label = "Output" })
 		table.insert(rows, { id = r.key, label = label, text = clip(r.label .. " · " .. duration(elapsed), MAX_TEXT), tone = tone, actions = actions })
 	end
 	local r = if shown then findrun(shown) else nil
+	if r and r.session ~= session then
+		r = here[1]
+	end
 	if r then
 		for _, row in outrows(r.out, OUT_LINES) do
 			table.insert(rows, row)
@@ -183,9 +231,9 @@ local function rebuild()
 		actions = { { id = "pick", label = "Cambia" }, { id = "block", label = "Apri blocco" } },
 	})
 
-	-- The bar: the newest launch, and how many more run.
+	-- The bar: this session's newest launch, and how many more run.
 	local text, icon, tone = "Script", nil, nil
-	local top = runs[1]
+	local top = here[1]
 	if top then
 		local elapsed = top.took or (tern.now() - top.started)
 		if top.status == nil then
@@ -197,7 +245,7 @@ local function rebuild()
 		else
 			text, icon, tone = top.label .. " errore", "x-circle", "error"
 		end
-		local others = running() - (if top.status == nil then 1 else 0)
+		local others = running(here) - (if top.status == nil then 1 else 0)
 		if others > 0 then
 			text ..= " +" .. tostring(others)
 		end
@@ -263,20 +311,24 @@ local function readlog(r: Run)
 	end
 end
 
--- One timer for every launch, running while one does.
+-- One timer for every launch, running while one does: reads the logs shown
+-- (in the card or in an open canvas) and redraws.
 local function poll()
 	if polling then
 		return
 	end
 	polling = true
-	local function tick()
-		if running() == 0 then
+	local function tick(cx: WindowCx?)
+		if running(runs) == 0 then
 			polling = false
 			return
 		end
 		for _, r in runs do
-			if r.status == nil and r.key == shown then
+			if r.status == nil and (r.key == shown or r.pane) then
 				readlog(r)
+				if cx then
+					popuprefresh(cx, r)
+				end
 			end
 		end
 		redraw()
@@ -285,12 +337,20 @@ local function poll()
 	tern.timer(POLL_MS, tick)
 end
 
--- Drops the oldest finished launches past MAX_RUNS.
-local function prune()
+-- Drops the oldest finished launches of a session past MAX_RUNS.
+local function prune(name: string)
+	local count = 0
+	for _, r in runs do
+		if r.session == name then
+			count += 1
+		end
+	end
 	local i = #runs
-	while #runs > MAX_RUNS and i >= 1 do
-		if runs[i].status ~= nil then
+	while count > MAX_RUNS and i >= 1 do
+		local r = runs[i]
+		if r.session == name and r.status ~= nil then
 			table.remove(runs, i)
+			count -= 1
 		end
 		i -= 1
 	end
@@ -320,6 +380,7 @@ local function start(cx: WindowCx, b: Button, args: { string })
 	local log = common.join(tern.plugin.data, string.format("%s%d-%d.log", prefix, math.floor(tern.now()), seq))
 	local r: Run = {
 		key = "r" .. tostring(seq),
+		session = session,
 		id = b.id,
 		label = b.label,
 		path = b.path,
@@ -333,11 +394,11 @@ local function start(cx: WindowCx, b: Button, args: { string })
 	}
 	table.insert(runs, 1, r)
 	shown = r.key
-	prune()
+	prune(session)
 	pcall(tern.fs.write, r.input, "")
 	pcall(tern.fs.write, log, "")
 	local env = common.runenv(b.path, args, log, r.pidfile, r.input)
-	local ok, perr = pcall(tern.process.run, common.ps("run.ps1"), { cwd = common.dirname(b.path), env = env }, function(res)
+	local ok, perr = pcall(tern.process.run, common.ps("run.ps1"), { cwd = common.dirname(b.path), env = env }, function(res, ncx)
 		readlog(r)
 		local extra = common.trim(res.stderr)
 		if extra ~= "" then
@@ -345,6 +406,9 @@ local function start(cx: WindowCx, b: Button, args: { string })
 		end
 		r.status = res.status
 		r.took = tern.now() - r.started
+		if ncx then
+			popuprefresh(ncx, r)
+		end
 		if findrun(r.key) then
 			redraw()
 		end
@@ -494,6 +558,35 @@ local function openblock(cx: WindowCx)
 	cx.layout:float(pane, over, "br", { focus = true })
 end
 
+-- The launch's full output in a canvas floating over the focused block,
+-- kept up to date while it runs; a second click brings the same one back.
+local function openpopup(cx: WindowCx, r: Run)
+	readlog(r)
+	shown = r.key
+	if r.pane and cx.canvas:get(r.pane) then
+		popuprefresh(cx, r)
+		cx.layout:focus(r.pane)
+		redraw()
+		return
+	end
+	local over = cx.session:focused()
+	local view, title = popupview(r)
+	local pane, perr = cx.canvas:open({
+		title = title,
+		about = "Output completo di uno script lanciato dal widget Script Buttons.",
+		view = view,
+		how = "beside",
+		focus = true,
+	})
+	if not pane then
+		cx:toast("error", "Impossibile aprire l'output", perr)
+		return
+	end
+	r.pane = pane
+	cx.layout:float(pane, over, "br", { focus = true, size = POPUP_SIZE })
+	redraw()
+end
+
 -- Registrations.
 
 tern.chrome.widget(WIDGET, {
@@ -527,17 +620,16 @@ tern.on("widget_action", function(ev, cx)
 			sendinput(cx, r)
 		elseif ev.act == "stop" then
 			stop(cx, r)
-		elseif ev.act == "show" then
-			shown = r.key
-			readlog(r)
-			redraw()
+		elseif ev.act == "popup" then
+			openpopup(cx, r)
 		elseif ev.act == "again" then
 			local _, b = common.find(buttons, r.id)
 			start(cx, b or { id = r.id, label = r.label, path = r.path, color = "", note = "", params = "", last = {} }, r.args)
 		elseif ev.act == "clear" and r.status ~= nil then
 			table.remove(runs, table.find(runs, r) :: number)
 			if shown == r.key then
-				shown = if runs[1] then runs[1].key else nil
+				local here = mine()
+				shown = if here[1] then here[1].key else nil
 			end
 			redraw()
 		end

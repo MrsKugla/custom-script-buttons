@@ -106,3 +106,19 @@
 	50% { opacity: .5; }
 }
 
+
+/* The widget's card (Tern's own popover, classes not part of the SDK): wider,
+   scrolling, and the output lines (rows without buttons) wrapped in mono. */
+.wgc[data-widget='custom-script-buttons/run'] {
+	width: 560px;
+	max-height: 70vh;
+	overflow-y: auto;
+	.wgc-plugin-row.bare:not(:has(.wgc-btn)) .wgc-plugin-v {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		text-align: left;
+		font-family: var(--mono);
+		font-size: 11px;
+		line-height: 15px;
+	}
+}
