@@ -193,8 +193,15 @@ parametri.
 Il plugin offre anche il widget **Script Buttons** per la barra dei widget in
 fondo alla finestra. Si aggiunge una volta: palette › **Edit widgets…**.
 
-- Passando sopra il widget (o cliccandolo) si apre la scheda: per ogni bottone
-  un pallino del colore più vicino al suo, il nome e **Avvia**.
+- Passando sopra il widget (o cliccandolo) si apre la scheda. In cima c'è
+  **Apri blocco**, che apre il blocco come riquadro mobile nella tab attiva (e
+  diventa **Chiudi blocco** finché resta aperto lì), con accanto **▴/▾** per
+  compattare o espandere la scheda; sotto c'è la cartella con **Cambia**.
+- Nella scheda estesa ogni bottone compare con il suo colore, come nel blocco:
+  un clic in qualsiasi punto lo lancia. Se Tern cambia il proprio stile
+  interno, i bottoni tornano righe semplici con **Avvia**.
+- La scheda compatta mostra solo **Apri blocco**, **▾** e la cartella. La
+  scelta resta salvata.
 - I segnaposti `{?Nome}` e l'**Input** si chiedono in un campo sopra il pane,
   con l'ultimo valore usato già scritto. Un bottone già in esecuzione chiede
   conferma prima di avviarne un'altra copia.
@@ -205,9 +212,8 @@ fondo alla finestra. Si aggiunge una volta: palette › **Edit widgets…**.
   nome e tempo dell'ultimo lancio.
 - Ogni sessione vede solo i lanci partiti da lì: quelli delle altre continuano
   a girare e ricompaiono tornando nella loro sessione.
-- I bottoni si aggiungono, modificano e riordinano solo dal blocco: **Apri
-  blocco** nella scheda, o il comando «Script Buttons: apri il blocco mobile»,
-  lo apre come riquadro mobile in un angolo.
+- I bottoni si aggiungono, modificano e riordinano solo dal blocco (anche con
+  il comando «Script Buttons: apri o chiudi il blocco mobile»).
 - Ogni sessione ha la sua cartella. All'inizio è quella del pane attivo, e
   viene ricordata appena contiene `script-buttons.json`; **Cambia** la sceglie.
   Rinominando la sessione la scelta si perde.

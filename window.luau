@@ -44,6 +44,7 @@ type Run = {
 local WIDGET = "run"
 local BLOCK_KIND = "custom-script-buttons.board"
 local KV_DIRS = "widget-dirs"
+local KV_COMPACT = "widget-compact"
 local POLL_MS = 1000
 -- Launches kept per session: past this the oldest finished ones go.
 local MAX_RUNS = 4
@@ -51,8 +52,10 @@ local OUT_LINES = 40
 local POPUP_SIZE = { 720, 420 }
 local MAX_OUT = 64 * 1024
 local MAX_TEXT = 200
--- A card shows 32 rows; the folder row is always the last.
+-- A card shows 32 rows: two are the block and folder rows on top.
 local MAX_ROWS = 32
+-- The card's rows, for the generated sheet that colors the button rows.
+local CARD_ROWS = ".wgc[data-widget='custom-script-buttons/run'] .wgc-plugin-rows > .wgc-plugin-row"
 
 local session = "" -- the current session's name
 local dir: string? = nil -- its folder
@@ -64,6 +67,13 @@ local shown: string? = nil -- the launch whose output the card shows
 local seq = 0
 local polling = false
 local view: { [string]: any }? = nil
+-- Compact card: only the block and folder rows (tern.kv, every session).
+local compact = false
+-- The board this widget opened floating, while it is open, and whether it
+-- is in the active tab (the button closes it then; reload keeps it current).
+local board: number? = nil
+local boardshown = false
+local sheet = "" -- the generated button colors last installed
 
 -- Text helpers.
 
@@ -176,60 +186,129 @@ end
 
 -- The widget's view, built when something changes; render only returns it.
 
+-- Turns each button row of the card (rows `first`.. in order) into a
+-- colored button, its whole surface Avvia: one generated sheet, installed
+-- only when it changes.
+local function paint(first: number, list: { Button })
+	local rules, sel = {}, {}
+	for i, b in list do
+		local s = string.format("%s:nth-child(%d)", CARD_ROWS, first + i - 1)
+		table.insert(sel, s)
+		table.insert(rules, string.format("%s { --csb-b: %s; }", s, b.color))
+	end
+	if #sel > 0 then
+		table.insert(
+			rules,
+			table.concat(sel, ",\n")
+				.. [[ {
+	position: relative;
+	min-height: 34px;
+	margin: 3px 0;
+	border: 2px solid var(--csb-b);
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--csb-b) 20%, transparent);
+	.wgc-plugin-v {
+		text-align: center;
+		color: var(--t1);
+		font-weight: 500;
+		font-size: 13px;
+	}
+	.wgc-btn {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+	}
+	&:hover {
+		background: color-mix(in srgb, var(--csb-b) 38%, transparent);
+	}
+}]]
+		)
+	end
+	local text = table.concat(rules, "\n")
+	if text ~= sheet then
+		sheet = text
+		tern.css("buttons", text)
+	end
+end
+
 local function rebuild()
-	local rows: { Row } = {}
+	-- On top, always: the floating block (open/close) with the compact
+	-- toggle, then the folder with Cambia.
+	local rows: { Row } = {
+		{
+			id = "top",
+			text = " ",
+			actions = {
+				{ id = "block", label = if boardshown then "Chiudi blocco" else "Apri blocco" },
+				{ id = "compact", label = if compact then "▾" else "▴" },
+			},
+		},
+		{
+			id = "dir",
+			text = "📁 " .. (if not dir then "nessuna cartella" elseif compact then common.basename(dir) else clip(dir, MAX_TEXT - 2)),
+			tone = if remembered then nil else "muted",
+			actions = { { id = "pick", label = "Cambia" } },
+		},
+	}
 	local here = mine()
-	for _, r in here do
-		local elapsed = r.took or (tern.now() - r.started)
-		local label, tone, actions
-		if r.status == nil then
-			label, tone = "⟳", "accent"
-			actions = { { id = "input", label = "Input" }, { id = "stop", label = "Ferma" } }
-		else
-			if r.stopped then
-				label, tone = "■", "warn"
-			elseif r.status == 0 then
-				label, tone = "✓", "ok"
+	local shownbuttons: { Button } = {}
+	if not compact then
+		-- Rows left for the output once the buttons and launches have theirs.
+		local budget = MAX_ROWS - #rows - #buttons - #here - (if err or #buttons == 0 then 1 else 0)
+		for _, r in here do
+			local elapsed = r.took or (tern.now() - r.started)
+			local label, tone, actions
+			if r.status == nil then
+				label, tone = "⟳", "accent"
+				actions = { { id = "input", label = "Input" }, { id = "stop", label = "Ferma" } }
 			else
-				label, tone = "✗ " .. tostring(r.status), "error"
+				if r.stopped then
+					label, tone = "■", "warn"
+				elseif r.status == 0 then
+					label, tone = "✓", "ok"
+				else
+					label, tone = "✗ " .. tostring(r.status), "error"
+				end
+				actions = { { id = "again", label = "Rilancia" }, { id = "clear", label = "Pulisci" } }
 			end
-			actions = { { id = "again", label = "Rilancia" }, { id = "clear", label = "Pulisci" } }
+			table.insert(actions, { id = "popup", label = "Output" })
+			table.insert(rows, { id = r.key, label = label, text = clip(r.label .. " · " .. duration(elapsed), MAX_TEXT), tone = tone, actions = actions })
 		end
-		table.insert(actions, { id = "popup", label = "Output" })
-		table.insert(rows, { id = r.key, label = label, text = clip(r.label .. " · " .. duration(elapsed), MAX_TEXT), tone = tone, actions = actions })
-	end
-	local r = if shown then findrun(shown) else nil
-	if r and r.session ~= session then
-		r = here[1]
-	end
-	if r then
-		for _, row in outrows(r.out, OUT_LINES) do
-			table.insert(rows, row)
+		local r = if shown then findrun(shown) else nil
+		if r and r.session ~= session then
+			r = here[1]
 		end
-	end
-	if err then
-		table.insert(rows, { text = clip(err, MAX_TEXT), tone = "error" })
-	elseif dir and #buttons == 0 then
-		table.insert(rows, { text = "Nessun bottone: aggiungili dal blocco", tone = "muted" })
-	elseif not dir then
-		table.insert(rows, { text = "Nessuna cartella: scegline una con Cambia", tone = "muted" })
-	end
-	for _, b in buttons do
-		if #rows >= MAX_ROWS - 1 then
-			break
+		if r and budget > 0 then
+			for _, row in outrows(r.out, math.min(OUT_LINES, budget)) do
+				table.insert(rows, row)
+			end
 		end
-		table.insert(rows, {
-			id = "b:" .. string.sub(b.id, 1, 62),
-			text = clip(common.dot(b.color) .. " " .. b.label, MAX_TEXT),
-			actions = { { id = "launch", label = "Avvia" } },
-		})
+		if err then
+			table.insert(rows, { text = clip(err, MAX_TEXT), tone = "error" })
+		elseif dir and #buttons == 0 then
+			table.insert(rows, { text = "Nessun bottone: aggiungili dal blocco", tone = "muted" })
+		elseif not dir then
+			table.insert(rows, { text = "Nessuna cartella: scegline una con Cambia", tone = "muted" })
+		end
+		-- The buttons last, each a colored button (paint).
+		local first = #rows + 1
+		for _, b in buttons do
+			if #rows >= MAX_ROWS then
+				break
+			end
+			table.insert(shownbuttons, b)
+			table.insert(rows, {
+				id = "b:" .. string.sub(b.id, 1, 62),
+				text = clip(b.label, MAX_TEXT),
+				actions = { { id = "launch", label = "Avvia" } },
+			})
+		end
+		paint(first, shownbuttons)
+	else
+		paint(0, shownbuttons)
 	end
-	table.insert(rows, {
-		id = "dir",
-		text = "📁 " .. (if dir then clip(dir, MAX_TEXT - 2) else "nessuna cartella"),
-		tone = if remembered then nil else "muted",
-		actions = { { id = "pick", label = "Cambia" }, { id = "block", label = "Apri blocco" } },
-	})
 
 	-- The bar: this session's newest launch, and how many more run.
 	local text, icon, tone = "Script", nil, nil
@@ -271,8 +350,29 @@ local function remember(name: string, path: string)
 	tern.kv.set(KV_DIRS, all)
 end
 
+-- Whether the board this widget opened is open in tab `tab` (the active
+-- one): closed (its X) it is forgotten; left in another tab or session, a
+-- click here opens a new one in this tab.
+local function boardin(cx: WindowCx, tab: number?): boolean
+	if not board then
+		return false
+	end
+	if not cx.session:pane(board) then
+		board = nil
+		return false
+	end
+	return tab ~= nil and cx.session:tab_of(board) == tab
+end
+
+-- The active tab, from the focused pane.
+local function activetab(cx: WindowCx): number?
+	local focused = cx.session:focused()
+	return if focused then cx.session:tab_of(focused) else nil
+end
+
 -- Reads the session's folder and its buttons again.
-local function reload(cx: WindowCx)
+local function reload(cx: WindowCx, tab: number?)
+	boardshown = boardin(cx, tab or activetab(cx))
 	local okc, cur = pcall(function()
 		return cx.sessions:current()
 	end)
@@ -547,15 +647,24 @@ local function pickdir(_cx: WindowCx)
 	end)
 end
 
--- The block on this session's folder, floating over the focused block.
-local function openblock(cx: WindowCx)
+-- The block on this session's folder, floating over the focused block of
+-- the active tab; a second click closes it.
+local function toggleblock(cx: WindowCx)
+	if boardin(cx, activetab(cx)) then
+		cx.layout:close(board :: number)
+		board, boardshown = nil, false
+		redraw()
+		return
+	end
 	local over = cx.session:focused()
 	local pane = cx:new_block(BLOCK_KIND, if dir then { dir } else nil, "beside", { focus = true })
 	if not pane then
 		cx:toast("error", "Impossibile aprire il blocco Script Buttons")
 		return
 	end
+	board, boardshown = pane, true
 	cx.layout:float(pane, over, "br", { focus = true })
+	redraw()
 end
 
 -- The launch's full output in a canvas floating over the focused block,
@@ -614,7 +723,11 @@ tern.on("widget_action", function(ev, cx)
 	elseif ev.act == "pick" then
 		pickdir(cx)
 	elseif ev.act == "block" then
-		openblock(cx)
+		toggleblock(cx)
+	elseif ev.act == "compact" then
+		compact = not compact
+		tern.kv.set(KV_COMPACT, compact)
+		redraw()
 	elseif r then
 		if ev.act == "input" then
 			sendinput(cx, r)
@@ -638,20 +751,29 @@ tern.on("widget_action", function(ev, cx)
 end)
 
 -- Focus moves with every session switch: read the folder and buttons again.
-tern.on("focus", function(_ev, cx)
-	reload(cx)
+tern.on("focus", function(ev, cx)
+	reload(cx, ev.tab)
+end)
+
+-- The board closed with its own X: the button offers to open it again.
+tern.on("pane_closed", function(ev, _cx)
+	if ev.pane == board then
+		board, boardshown = nil, false
+		redraw()
+	end
 end)
 
 tern.command({
 	id = "open-board",
-	title = "Script Buttons: apri il blocco mobile",
+	title = "Script Buttons: apri o chiudi il blocco mobile",
 	icon = "run",
 	run = function(cx)
 		reload(cx)
-		openblock(cx)
+		toggleblock(cx)
 	end,
 })
 
+compact = tern.kv.get(KV_COMPACT) == true
 rebuild()
 
 -- window_start runs once per window, not after a plugin reload: a timer

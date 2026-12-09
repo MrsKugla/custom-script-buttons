@@ -1,3 +1,9 @@
+0.7.0 - [09/12/2026]
+    - Bottoni del widget colorati come nel blocco, cliccabili su tutta la superficie, al posto di pallino, nome e Avvia (file: window.luau)
+    - In cima alla scheda «Apri blocco» grande e ben visibile, che diventa «Chiudi blocco» finché il riquadro mobile è aperto nella tab attiva; sotto la cartella con Cambia (file: window.luau, styles.css)
+    - Pulsante ▴/▾ per compattare la scheda alla sola gestione della cartella e del blocco; la scelta resta salvata (file: window.luau, styles.css)
+    - Tutti i pulsanti della scheda hanno un bordo e un hover visibile (file: styles.css)
+
 0.6.1 - [09/12/2026]
     - Output del widget leggibile: scheda più larga e scorrevole, righe intere a capo in carattere monospace, ultime 40 righe; il pulsante Output apre tutto l'output con i colori in un riquadro mobile aggiornato in diretta (file: window.luau, styles.css)
     - Ogni sessione mostra solo i lanci partiti da lì: cambiando sessione non restano gli output della precedente, che continuano a girare e ricompaiono tornando (file: window.luau)

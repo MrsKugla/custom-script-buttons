@@ -106,13 +106,18 @@
 	50% { opacity: .5; }
 }
 
-
-/* The widget's card (Tern's own popover, classes not part of the SDK): wider,
-   scrolling, and the output lines (rows without buttons) wrapped in mono. */
+/* The widget's card (Tern's own popover, classes not part of the SDK). Its
+   first row holds the block button and the compact toggle, the second the
+   folder; window.luau's generated `buttons` sheet turns the button rows into
+   colored buttons. Compact (two rows only) keeps Tern's width; otherwise the
+   card widens and scrolls, the output lines (rows without buttons) wrapped
+   in mono. */
 .wgc[data-widget='custom-script-buttons/run'] {
-	width: 560px;
 	max-height: 70vh;
 	overflow-y: auto;
+	&:has(.wgc-plugin-row:nth-child(3)) {
+		width: 560px;
+	}
 	.wgc-plugin-row.bare:not(:has(.wgc-btn)) .wgc-plugin-v {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
@@ -120,5 +125,41 @@
 		font-family: var(--mono);
 		font-size: 11px;
 		line-height: 15px;
+	}
+	/* Every button framed, with a visible hover. */
+	.wgc-btn {
+		border: 1px solid var(--l3);
+		background: var(--l1);
+		&:hover {
+			border-color: var(--t3);
+			background: var(--l2);
+			color: var(--t1);
+		}
+	}
+	/* First row: Apri blocco large and accented across the row, the toggle beside it. */
+	.wgc-plugin-rows > .wgc-plugin-row:first-child {
+		gap: 8px;
+		.wgc-plugin-v {
+			display: none;
+		}
+		.wgc-btn {
+			height: 30px;
+			font-size: 13px;
+		}
+		.wgc-btn:first-of-type {
+			flex: 1;
+			justify-content: center;
+			font-weight: 600;
+			color: var(--accent);
+			border-color: var(--accent);
+			background: color-mix(in srgb, var(--accent) 14%, transparent);
+			&:hover {
+				background: color-mix(in srgb, var(--accent) 26%, transparent);
+			}
+		}
+		.wgc-btn:last-of-type {
+			width: 34px;
+			justify-content: center;
+		}
 	}
 }

@@ -64,42 +64,6 @@ function common.normhex(s: string): string?
 	return nil
 end
 
--- The colored-circle emoji standing for a button's color where only text can
--- be drawn (the widget's card), by hue range; dark oranges are brown,
--- near-grays white or black by lightness, an invalid color white.
-function common.dot(hex: string): string
-	local h = common.normhex(hex)
-	if not h then
-		return "⚪"
-	end
-	local r, g, b = tonumber(string.sub(h, 2, 3), 16) :: number, tonumber(string.sub(h, 4, 5), 16) :: number, tonumber(string.sub(h, 6, 7), 16) :: number
-	local hi, lo = math.max(r, g, b), math.min(r, g, b)
-	local span = hi - lo
-	if span < 40 then
-		return if hi + lo >= 256 then "⚪" else "⚫"
-	end
-	local hue
-	if hi == r then
-		hue = (60 * (g - b) / span) % 360
-	elseif hi == g then
-		hue = 60 * (b - r) / span + 120
-	else
-		hue = 60 * (r - g) / span + 240
-	end
-	if hue < 15 or hue >= 345 then
-		return "🔴"
-	elseif hue < 40 then
-		return if hi < 170 then "🟤" else "🟠"
-	elseif hue < 70 then
-		return if hi < 140 then "🟤" else "🟡"
-	elseif hue < 180 then
-		return "🟢"
-	elseif hue < 240 then
-		return "🔵"
-	end
-	return "🟣"
-end
-
 -- Launch parameters.
 
 -- Split into arguments as a console would, double quotes grouping spaces (and
