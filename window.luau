@@ -187,8 +187,9 @@ end
 -- The widget's view, built when something changes; render only returns it.
 
 -- Turns each button row of the card (rows `first`.. in order) into a
--- colored button, its whole surface Avvia: one generated sheet, installed
--- only when it changes.
+-- colored button as wide as its label, side by side and wrapping (the rows
+-- container wraps: styles.css), its whole surface Avvia: one generated
+-- sheet, installed only when it changes.
 local function paint(first: number, list: { Button })
 	local rules, sel = {}, {}
 	for i, b in list do
@@ -202,16 +203,20 @@ local function paint(first: number, list: { Button })
 			table.concat(sel, ",\n")
 				.. [[ {
 	position: relative;
-	min-height: 34px;
-	margin: 3px 0;
-	border: 2px solid var(--csb-b);
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--csb-b) 20%, transparent);
+	flex: 0 1 auto;
+	max-width: 100%;
+	min-height: 28px;
+	padding: 0 12px;
+	border: 1.5px solid var(--csb-b);
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--csb-b) 18%, transparent);
+	transition: background-color 120ms ease-out;
 	.wgc-plugin-v {
+		flex: 0 1 auto;
 		text-align: center;
 		color: var(--t1);
 		font-weight: 500;
-		font-size: 13px;
+		font-size: 12px;
 	}
 	.wgc-btn {
 		position: absolute;
@@ -221,7 +226,7 @@ local function paint(first: number, list: { Button })
 		opacity: 0;
 	}
 	&:hover {
-		background: color-mix(in srgb, var(--csb-b) 38%, transparent);
+		background: color-mix(in srgb, var(--csb-b) 34%, transparent);
 	}
 }]]
 		)

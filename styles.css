@@ -126,6 +126,16 @@
 		font-size: 11px;
 		line-height: 15px;
 	}
+	/* Rows wrap so the colored buttons (window.luau's sheet) sit side by
+	   side; every other row keeps the full width. */
+	.wgc-plugin-rows {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		> .wgc-plugin-row {
+			flex: 1 0 100%;
+		}
+	}
 	/* Every button framed, with a visible hover. */
 	.wgc-btn {
 		border: 1px solid var(--l3);

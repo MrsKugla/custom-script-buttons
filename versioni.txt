@@ -1,3 +1,6 @@
+0.7.1 - [09/12/2026]
+    - Bottoni colorati del widget larghi quanto il loro nome invece che tutta la riga, più piccoli e affiancati, con 6 px di spazio tra loro (file: window.luau, styles.css)
+
 0.7.0 - [09/12/2026]
     - Bottoni del widget colorati come nel blocco, cliccabili su tutta la superficie, al posto di pallino, nome e Avvia (file: window.luau)
     - In cima alla scheda «Apri blocco» grande e ben visibile, che diventa «Chiudi blocco» finché il riquadro mobile è aperto nella tab attiva; sotto la cartella con Cambia (file: window.luau, styles.css)
