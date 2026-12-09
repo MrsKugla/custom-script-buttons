@@ -14,8 +14,9 @@
 -- insertion bar (CSS only: plugins never see the pointer), a click drops it.
 
 local ui = tern.ui
+local common = require("./common")
 
-local CONFIG_NAME = "script-buttons.json"
+local CONFIG_NAME = common.CONFIG_NAME
 
 -- The version shown in the block, read from the manifest so plugin.toml stays
 -- the only place that holds it.
@@ -32,19 +33,9 @@ local SAVED_OUT = 16 * 1024
 local MAX_RUNS = 12
 -- Finished cards kept across a reload or restart, newest first.
 local MAX_SAVED = 8
-local PRESETS = { "#7c6cf0", "#3b82f6", "#14b8a6", "#22c55e", "#eab308", "#f97316", "#ef4444", "#ec4899" }
+local PRESETS = common.PRESETS
 
--- `params` is appended to the launch command; `{?Nome}` in it is asked at each
--- launch, and `last` keeps the last value given for each name.
-type Button = {
-	id: string,
-	label: string,
-	path: string,
-	color: string,
-	note: string,
-	params: string,
-	last: { [string]: string },
-}
+type Button = common.Button
 type Field = { text: string, caret: number }
 type FormKey = "label" | "path" | "params" | "note" | "color"
 type Form = {
@@ -216,46 +207,10 @@ local function input(key: string, f: Field, focused: boolean, props: { [string]:
 	return ui.node("input", p)
 end
 
--- Paths and config file.
+-- Paths and config file: shared with the widget (common.luau).
 
-local function join(dir: string, name: string): string
-	if string.match(dir, "[\\/]$") then
-		return dir .. name
-	end
-	return dir .. "\\" .. name
-end
-
-local function basename(path: string): string
-	return string.match(path, "([^\\/]+)[\\/]*$") or path
-end
-
-local function dirname(path: string): string?
-	return string.match(path, "^(.*)[\\/][^\\/]*$")
-end
-
-local function trim(s: string): string
-	return string.match(s, "^%s*(.-)%s*$") or ""
-end
-
-local function normhex(s: string): string?
-	local t = string.lower(trim(s))
-	if string.sub(t, 1, 1) ~= "#" then
-		t = "#" .. t
-	end
-	if string.match(t, "^#%x%x%x%x%x%x$") then
-		return t
-	end
-	local r, g, b = string.match(t, "^#(%x)(%x)(%x)$")
-	if r and g and b then
-		return "#" .. r .. r .. g .. g .. b .. b
-	end
-	return nil
-end
-
-local function isdir(path: string): boolean
-	local ok, _ = pcall(tern.fs.list, path)
-	return ok
-end
+local join, basename, dirname, trim = common.join, common.basename, common.dirname, common.trim
+local normhex, isdir = common.normhex, common.isdir
 
 -- Saved launch arguments: the strings of a JSON array.
 local function lastargs(v: { any }): { string }
@@ -268,156 +223,8 @@ local function lastargs(v: { any }): { string }
 	return out
 end
 
--- The `last` object of a button in the JSON: string values only.
-local function lastvalues(v: any): { [string]: string }
-	local out: { [string]: string } = {}
-	if type(v) == "table" then
-		for k, x in pairs(v) do
-			if type(k) == "string" and type(x) == "string" then
-				out[k] = x
-			end
-		end
-	end
-	return out
-end
-
--- Launch parameters: split into arguments as a console would, double quotes
--- grouping spaces (and dropped). A `{?Nome}` placeholder is kept whole, even
--- with spaces in its name, and stays inside its argument. Returns the
--- arguments, or nil and why.
-local function splitparams(text: string): ({ string }?, string?)
-	local args: { string } = {}
-	local cur, has, quoted = {}, false, false
-	local i = 1
-	while i <= #text do
-		local c = string.sub(text, i, i)
-		if string.sub(text, i, i + 1) == "{?" then
-			local close = string.find(text, "}", i + 2, true)
-			if not close then
-				return nil, "Segnaposto senza } di chiusura"
-			end
-			if trim(string.sub(text, i + 2, close - 1)) == "" then
-				return nil, "Segnaposto senza nome: scrivi {?Nome}"
-			end
-			table.insert(cur, string.sub(text, i, close))
-			has = true
-			i = close
-		elseif c == '"' then
-			quoted = not quoted
-			has = true
-		elseif not quoted and string.match(c, "%s") then
-			if has then
-				table.insert(args, table.concat(cur))
-			end
-			cur, has = {}, false
-		else
-			table.insert(cur, c)
-			has = true
-		end
-		i += 1
-	end
-	if quoted then
-		return nil, "Virgolette non chiuse"
-	end
-	if has then
-		table.insert(args, table.concat(cur))
-	end
-	return args, nil
-end
-
--- The placeholder names in `text`, each once, in order of appearance.
-local function placeholders(text: string): { string }
-	local names, seen = {}, {}
-	for raw in string.gmatch(text, "{%?([^}]*)}") do
-		local name = trim(raw)
-		if name ~= "" and not seen[name] then
-			seen[name] = true
-			table.insert(names, name)
-		end
-	end
-	return names
-end
-
--- The arguments with every placeholder replaced by its value.
-local function expand(args: { string }, values: { [string]: string }): { string }
-	local out = {}
-	for i, a in ipairs(args) do
-		out[i] = (string.gsub(a, "{%?([^}]*)}", function(raw)
-			return values[trim(raw)] or ""
-		end))
-	end
-	return out
-end
-
--- Arguments as one readable line, quoting the ones with spaces.
-local function showargs(args: { string }): string
-	local parts = {}
-	for i, a in ipairs(args) do
-		parts[i] = if a == "" or string.find(a, "%s") then '"' .. a .. '"' else a
-	end
-	return table.concat(parts, " ")
-end
-
-local function load(dir: string): ({ Button }, string?)
-	local path = join(dir, CONFIG_NAME)
-	if not tern.fs.exists(path) then
-		return {}, nil
-	end
-	local ok, text = pcall(tern.fs.read, path, 1024 * 1024)
-	if not ok then
-		return {}, "Impossibile leggere " .. path
-	end
-	if string.sub(text, 1, 3) == "\239\187\191" then
-		text = string.sub(text, 4)
-	end
-	local okj, data = pcall(tern.json.decode, text)
-	if not okj or type(data) ~= "table" or type(data.buttons) ~= "table" then
-		return {}, CONFIG_NAME .. " non è un JSON valido: correggilo o cancellalo, poi premi Ricarica"
-	end
-	local list: { Button } = {}
-	local seen: { [string]: boolean } = {}
-	for _, b in ipairs(data.buttons) do
-		if type(b) == "table" and type(b.id) == "string" and not seen[b.id] then
-			seen[b.id] = true
-			table.insert(list, {
-				id = b.id,
-				label = if type(b.label) == "string" then b.label else "?",
-				path = if type(b.path) == "string" then b.path else "",
-				color = (if type(b.color) == "string" then normhex(b.color) else nil) or PRESETS[1],
-				note = if type(b.note) == "string" then b.note else "",
-				params = if type(b.params) == "string" then b.params else "",
-				last = lastvalues(b.last),
-			})
-		end
-	end
-	return list, nil
-end
-
-local function store(dir: string, list: { Button })
-	local out = {}
-	for i, b in ipairs(list) do
-		local last = if next(b.last) then b.last else nil
-		out[i] = {
-			id = b.id,
-			label = b.label,
-			path = b.path,
-			color = b.color,
-			note = if b.note ~= "" then b.note else nil,
-			params = if b.params ~= "" then b.params else nil,
-			last = last,
-		}
-	end
-	tern.fs.write(join(dir, CONFIG_NAME), tern.json.encode({ version = 1, buttons = tern.json.array(out) }, true) .. "\n")
-end
-
-local function find(list: { Button }, id: string): (number?, Button?)
-	for i, b in ipairs(list) do
-		if b.id == id then
-			return i, b
-		end
-	end
-	return nil, nil
-end
+local splitparams, placeholders, expand, showargs = common.splitparams, common.placeholders, common.expand, common.showargs
+local load, store, find = common.load, common.store, common.find
 
 -- Re-reads the file, applies `change` to the fresh list and writes it back.
 -- Returns false (and shows why) when the file can't be used.
@@ -466,35 +273,7 @@ local function alive(pane: number): boolean
 	return false
 end
 
-local function ps(script: string): { string }
-	return {
-		"powershell.exe",
-		"-NoProfile",
-		"-NonInteractive",
-		"-ExecutionPolicy",
-		"Bypass",
-		"-WindowStyle",
-		"Hidden",
-		"-File",
-		join(tern.plugin.dir, script),
-	}
-end
-
--- How each kind of Windows script is started, by extension.
-local function argv_for(path: string): { string }
-	local ext = string.lower(string.match(path, "%.([%w]+)$") or "")
-	if ext == "ps1" then
-		return { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path }
-	elseif ext == "py" or ext == "pyw" then
-		return { "python", "-u", path }
-	elseif ext == "exe" or ext == "com" then
-		return { path }
-	elseif ext == "vbs" or ext == "vbe" or ext == "js" or ext == "jse" or ext == "wsf" then
-		return { "cscript.exe", "//nologo", path }
-	end
-	-- .bat, .cmd and anything else: cmd runs it, through its file association if needed.
-	return { "cmd.exe", "/d", "/c", path }
-end
+local ps = common.ps
 
 -- Runs pick.ps1 (`file`, `folder` or `color`) and hands back the choice, or nil.
 local function picker(state: State, cx: BlockCx, mode: string, env: { [string]: string }, done: (string?) -> ())
@@ -641,18 +420,7 @@ local function start(state: State, cx: BlockCx, b: Button, args: { string }): Ru
 	prune(state)
 	pcall(tern.fs.write, run.input, "")
 	pcall(tern.fs.write, log, "")
-	local argv = argv_for(b.path)
-	table.move(args, 1, #args, #argv + 1, argv)
-	local env = {
-		CSB_ARGV = tern.json.encode(tern.json.array(argv)),
-		CSB_LOG = log,
-		CSB_PIDFILE = run.pidfile,
-		CSB_INPUT = run.input,
-		PYTHONUNBUFFERED = "1",
-		-- Python's pipes default to the ANSI code page: ask for UTF-8 both ways.
-		PYTHONIOENCODING = "utf-8",
-		CSB_UTF8 = if string.match(string.lower(b.path), "%.pyw?$") then "1" else "0",
-	}
+	local env = common.runenv(b.path, args, log, run.pidfile, run.input)
 	local ok, err = pcall(tern.process.run, ps("run.ps1"), { cwd = dirname(b.path), env = env }, function(r)
 		if not alive(cx.pane) then
 			return

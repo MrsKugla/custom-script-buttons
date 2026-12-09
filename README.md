@@ -188,6 +188,28 @@ un segnaposto resta un unico parametro anche se contiene spazi.
 Il comando lanciato compare sopra l'output, e il tooltip del bottone mostra i
 parametri.
 
+### Widget nella barra in basso
+
+Il plugin offre anche il widget **Script Buttons** per la barra dei widget in
+fondo alla finestra. Si aggiunge una volta: palette › **Edit widgets…**.
+
+- Passando sopra il widget (o cliccandolo) si apre la scheda: per ogni bottone
+  un pallino del colore più vicino al suo, il nome e **Avvia**.
+- I segnaposti `{?Nome}` e l'**Input** si chiedono in un campo sopra il pane,
+  con l'ultimo valore usato già scritto. Un bottone già in esecuzione chiede
+  conferma prima di avviarne un'altra copia.
+- Ogni lancio ha una riga con **Input** e **Ferma**, poi **Rilancia** e
+  **Pulisci**; **Output** mostra sotto le righe le ultime 12 righe di quel
+  lancio. Nella barra compaiono nome e tempo dell'ultimo lancio.
+- I bottoni si aggiungono, modificano e riordinano solo dal blocco: **Apri
+  blocco** nella scheda, o il comando «Script Buttons: apri il blocco mobile»,
+  lo apre come riquadro mobile in un angolo.
+- Ogni sessione ha la sua cartella. All'inizio è quella del pane attivo, e
+  viene ricordata appena contiene `script-buttons.json`; **Cambia** la sceglie.
+  Rinominando la sessione la scelta si perde.
+- Gli script lanciati dal widget appartengono alla finestra: chiudendola o
+  ricaricando il plugin, il widget non ne mostra più l'output.
+
 ## Tipi di script
 
 | Estensione | Lanciato con |
@@ -218,6 +240,7 @@ parametri.
 | --- | --- |
 | Bottoni (etichetta, percorso, colore, note) | `script-buttons.json` nella cartella scelta per il blocco |
 | Output e input dell'ultimo lancio | `%LOCALAPPDATA%\Tern\plugin-data\custom-script-buttons\` (sostituiti al lancio successivo dallo stesso blocco) |
+| Cartella del widget per ogni sessione | `kv.json` in `%LOCALAPPDATA%\Tern\plugin-data\custom-script-buttons\` |
 
 Formato di `script-buttons.json`:
 
