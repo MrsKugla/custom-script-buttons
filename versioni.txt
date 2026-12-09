@@ -1,3 +1,6 @@
+0.7.3 - [09/12/2026]
+    - Scheda del widget più stretta, 400 px invece di 560, ora che l'output va a capo e scorre (file: styles.css)
+
 0.7.2 - [09/12/2026]
     - Ogni lancio nel widget sta in un riquadro con bordo e sfondo del colore del suo stato (in corso, completato, fermato, errore), insieme alle sue righe di output (file: window.luau)
     - «Apri blocco» largo quanto il testo; «Cambia» non esce più dal bordo della scheda (file: styles.css)
