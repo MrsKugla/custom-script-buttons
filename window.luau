@@ -186,12 +186,28 @@ end
 
 -- The widget's view, built when something changes; render only returns it.
 
--- Turns each button row of the card (rows `first`.. in order) into a
--- colored button as wide as its label, side by side and wrapping (the rows
--- container wraps: styles.css), its whole surface Avvia: one generated
--- sheet, installed only when it changes.
-local function paint(first: number, list: { Button })
+-- Card rows grouped into one framed box: a launch's row and the output
+-- lines under it, in the color of its state.
+type Group = { from: number, to: number, color: string }
+
+-- The generated sheet: each button row of the card (rows `first`.. in
+-- order) as a colored button as wide as its label, side by side and
+-- wrapping (the rows container wraps: styles.css), its whole surface Avvia;
+-- each launch boxed with its output. Installed only when it changes.
+local function paint(first: number, list: { Button }, groups: { Group })
 	local rules, sel = {}, {}
+	for _, g in groups do
+		for i = g.from, g.to do
+			local box = if g.from == g.to then "border-width: 1px; border-radius: 8px;"
+				elseif i == g.from then "border-width: 1px 1px 0; border-radius: 8px 8px 0 0;"
+				elseif i == g.to then "border-width: 0 1px 1px; border-radius: 0 0 8px 8px; margin-top: -6px; padding-bottom: 6px;"
+				else "border-width: 0 1px; margin-top: -6px;"
+			table.insert(rules, string.format(
+				"%s:nth-child(%d) { border-style: solid; border-color: %s; background: color-mix(in srgb, %s %d%%, transparent); padding-left: 10px; padding-right: 10px; %s }",
+				CARD_ROWS, i, g.color, g.color, if i == g.from then 16 else 7, box
+			))
+		end
+	end
 	for i, b in list do
 		local s = string.format("%s:nth-child(%d)", CARD_ROWS, first + i - 1)
 		table.insert(sel, s)
@@ -262,33 +278,39 @@ local function rebuild()
 	if not compact then
 		-- Rows left for the output once the buttons and launches have theirs.
 		local budget = MAX_ROWS - #rows - #buttons - #here - (if err or #buttons == 0 then 1 else 0)
+		-- The launch whose last lines show: the one picked, else the newest.
+		local shownrun = if shown then findrun(shown) else nil
+		if shownrun and shownrun.session ~= session then
+			shownrun = here[1]
+		end
+		-- Each launch row, the shown one followed by its output lines, boxed
+		-- together in its state's color.
+		local groups: { Group } = {}
 		for _, r in here do
 			local elapsed = r.took or (tern.now() - r.started)
-			local label, tone, actions
+			local label, tone, actions, color
 			if r.status == nil then
-				label, tone = "⟳", "accent"
+				label, tone, color = "⟳", "accent", "var(--accent)"
 				actions = { { id = "input", label = "Input" }, { id = "stop", label = "Ferma" } }
 			else
 				if r.stopped then
-					label, tone = "■", "warn"
+					label, tone, color = "■", "warn", "var(--warn)"
 				elseif r.status == 0 then
-					label, tone = "✓", "ok"
+					label, tone, color = "✓", "ok", "var(--ok)"
 				else
-					label, tone = "✗ " .. tostring(r.status), "error"
+					label, tone, color = "✗ " .. tostring(r.status), "error", "var(--bad)"
 				end
 				actions = { { id = "again", label = "Rilancia" }, { id = "clear", label = "Pulisci" } }
 			end
 			table.insert(actions, { id = "popup", label = "Output" })
 			table.insert(rows, { id = r.key, label = label, text = clip(r.label .. " · " .. duration(elapsed), MAX_TEXT), tone = tone, actions = actions })
-		end
-		local r = if shown then findrun(shown) else nil
-		if r and r.session ~= session then
-			r = here[1]
-		end
-		if r and budget > 0 then
-			for _, row in outrows(r.out, math.min(OUT_LINES, budget)) do
-				table.insert(rows, row)
+			local from = #rows
+			if r == shownrun and budget > 0 then
+				for _, row in outrows(r.out, math.min(OUT_LINES, budget)) do
+					table.insert(rows, row)
+				end
 			end
+			table.insert(groups, { from = from, to = #rows, color = color })
 		end
 		if err then
 			table.insert(rows, { text = clip(err, MAX_TEXT), tone = "error" })
@@ -310,9 +332,9 @@ local function rebuild()
 				actions = { { id = "launch", label = "Avvia" } },
 			})
 		end
-		paint(first, shownbuttons)
+		paint(first, shownbuttons, groups)
 	else
-		paint(0, shownbuttons)
+		paint(0, shownbuttons, {})
 	end
 
 	-- The bar: this session's newest launch, and how many more run.

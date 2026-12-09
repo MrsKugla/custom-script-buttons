@@ -127,13 +127,18 @@
 		line-height: 15px;
 	}
 	/* Rows wrap so the colored buttons (window.luau's sheet) sit side by
-	   side; every other row keeps the full width. */
+	   side; every other row keeps the full width, its border box included
+	   (Tern's rows keep their own width otherwise, and the folder row's
+	   Cambia ran past the card's edge). */
 	.wgc-plugin-rows {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 		> .wgc-plugin-row {
 			flex: 1 0 100%;
+			box-sizing: border-box;
+			min-width: 0;
+			max-width: 100%;
 		}
 	}
 	/* Every button framed, with a visible hover. */
@@ -146,7 +151,7 @@
 			color: var(--t1);
 		}
 	}
-	/* First row: Apri blocco large and accented across the row, the toggle beside it. */
+	/* First row: Apri blocco as wide as its label, accented, the toggle at the far end. */
 	.wgc-plugin-rows > .wgc-plugin-row:first-child {
 		gap: 8px;
 		.wgc-plugin-v {
@@ -157,8 +162,7 @@
 			font-size: 13px;
 		}
 		.wgc-btn:first-of-type {
-			flex: 1;
-			justify-content: center;
+			padding: 0 14px;
 			font-weight: 600;
 			color: var(--accent);
 			border-color: var(--accent);
@@ -168,7 +172,8 @@
 			}
 		}
 		.wgc-btn:last-of-type {
-			width: 34px;
+			width: 30px;
+			margin-left: auto;
 			justify-content: center;
 		}
 	}

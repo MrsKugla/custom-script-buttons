@@ -1,3 +1,7 @@
+0.7.2 - [09/12/2026]
+    - Ogni lancio nel widget sta in un riquadro con bordo e sfondo del colore del suo stato (in corso, completato, fermato, errore), insieme alle sue righe di output (file: window.luau)
+    - «Apri blocco» largo quanto il testo; «Cambia» non esce più dal bordo della scheda (file: styles.css)
+
 0.7.1 - [09/12/2026]
     - Bottoni colorati del widget larghi quanto il loro nome invece che tutta la riga, più piccoli e affiancati, con 6 px di spazio tra loro (file: window.luau, styles.css)
 
