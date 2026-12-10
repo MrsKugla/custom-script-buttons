@@ -1,3 +1,7 @@
+0.7.4 - [10/12/2026]
+    - Scheda del widget scorrevole oltre il 60% della finestra: con un output lungo non esce più dallo schermo (file: styles.css)
+    - Il pulsante Output diventa ▾/▴ e apre o chiude l'output del lancio nella scheda; tolto il riquadro mobile con l'output completo (file: window.luau)
+
 0.7.3 - [09/12/2026]
     - Scheda del widget più stretta, 400 px invece di 560, ora che l'output va a capo e scorre (file: styles.css)
 

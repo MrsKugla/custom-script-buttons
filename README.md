@@ -205,11 +205,11 @@ fondo alla finestra. Si aggiunge una volta: palette › **Edit widgets…**.
 - I segnaposti `{?Nome}` e l'**Input** si chiedono in un campo sopra il pane,
   con l'ultimo valore usato già scritto. Un bottone già in esecuzione chiede
   conferma prima di avviarne un'altra copia.
-- Ogni lancio ha una riga con **Input** e **Ferma**, poi **Rilancia** e
-  **Pulisci**, e **Output**, che apre tutto l'output con i colori in un
-  riquadro mobile aggiornato in diretta. Sotto le righe la scheda mostra le
-  ultime 40 righe dell'ultimo lancio, a capo e scorrevoli. Nella barra compaiono
-  nome e tempo dell'ultimo lancio.
+- Ogni lancio ha un riquadro del colore del suo stato, con **Input** e
+  **Ferma**, poi **Rilancia** e **Pulisci**, e **▾/▴** per aprire o chiudere
+  sotto di sé le sue ultime 40 righe di output, a capo. Un lancio nuovo si apre
+  da solo; un solo output aperto alla volta. Oltre il 60% della finestra la
+  scheda scorre. Nella barra compaiono nome e tempo dell'ultimo lancio.
 - Ogni sessione vede solo i lanci partiti da lì: quelli delle altre continuano
   a girare e ricompaiono tornando nella loro sessione.
 - I bottoni si aggiungono, modificano e riordinano solo dal blocco (anche con

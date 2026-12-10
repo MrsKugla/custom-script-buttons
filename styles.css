@@ -110,11 +110,10 @@
    first row holds the block button and the compact toggle, the second the
    folder; window.luau's generated `buttons` sheet turns the button rows into
    colored buttons. Compact (two rows only) keeps Tern's width; otherwise the
-   card widens and scrolls, the output lines (rows without buttons) wrapped
-   in mono. */
+   card widens, the output lines (rows without buttons) wrapped in mono. The
+   rows scroll past 60% of the window: the popover ignores a height cap of
+   its own and would run off the screen. */
 .wgc[data-widget='custom-script-buttons/run'] {
-	max-height: 70vh;
-	overflow-y: auto;
 	&:has(.wgc-plugin-row:nth-child(3)) {
 		width: 400px;
 	}
@@ -134,6 +133,9 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
+		max-height: 60vh;
+		overflow-y: auto;
+		overscroll-behavior-y: contain;
 		> .wgc-plugin-row {
 			flex: 1 0 100%;
 			box-sizing: border-box;
